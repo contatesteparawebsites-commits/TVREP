@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges">
+  <!-- Antenas Pixel Art -->
+  <rect x="8" y="2" width="2" height="2" fill="#facc15"/>
+  <rect x="10" y="4" width="2" height="2" fill="#cbd5e1"/>
+  <rect x="12" y="6" width="2" height="2" fill="#cbd5e1"/>
+  <rect x="22" y="2" width="2" height="2" fill="#facc15"/>
+  <rect x="20" y="4" width="2" height="2" fill="#cbd5e1"/>
+  <rect x="18" y="6" width="2" height="2" fill="#cbd5e1"/>
+  <rect x="14" y="7" width="4" height="2" fill="#475569"/>
+
+  <!-- Corpo TV Pixel Art -->
+  <rect x="3" y="9" width="26" height="19" fill="#1e293b"/>
+  <rect x="4" y="10" width="24" height="17" fill="#6366f1"/>
+  <rect x="5" y="11" width="22" height="15" fill="#4338ca"/>
+
+  <!-- Tela CRT verde -->
+  <rect x="6" y="12" width="16" height="13" fill="#052e16"/>
+  <rect x="7" y="13" width="14" height="11" fill="#064e3b"/>
+
+  <!-- "90" em Pixel Art na tela -->
+  <!-- 9 -->
+  <rect x="8" y="15" width="4" height="1" fill="#4ade80"/>
+  <rect x="8" y="16" width="1" height="2" fill="#4ade80"/>
+  <rect x="11" y="16" width="1" height="5" fill="#4ade80"/>
+  <rect x="8" y="18" width="4" height="1" fill="#4ade80"/>
+  <rect x="8" y="21" width="4" height="1" fill="#4ade80"/>
+  <!-- 0 -->
+  <rect x="15" y="15" width="4" height="1" fill="#4ade80"/>
+  <rect x="15" y="16" width="1" height="5" fill="#4ade80"/>
+  <rect x="18" y="16" width="1" height="5" fill="#4ade80"/>
+  <rect x="15" y="21" width="4" height="1" fill="#4ade80"/>
+
+  <!-- Botões à direita -->
+  <rect x="23" y="13" width="3" height="3" fill="#e2e8f0"/>
+  <rect x="23" y="17" width="3" height="3" fill="#e2e8f0"/>
+  <rect x="24" y="22" width="2" height="2" fill="#ef4444"/>
+
+  <!-- Pés -->
+  <rect x="6" y="28" width="4" height="2" fill="#0f172a"/>
+  <rect x="22" y="28" width="4" height="2" fill="#0f172a"/>
+</svg>

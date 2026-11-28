@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="redBody" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f43f5e"/>
+      <stop offset="100%" stop-color="#be123c"/>
+    </linearGradient>
+    <linearGradient id="cyanScreen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#22d3ee"/>
+      <stop offset="100%" stop-color="#0369a1"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Alça cromada superior + antena retrátil -->
+  <path d="M148 136 L148 82 C148 56, 170 46, 256 46 C342 46, 364 56, 364 82 L364 136" fill="none" stroke="#e2e8f0" stroke-width="24" stroke-linecap="round"/>
+  <line x1="340" y1="128" x2="444" y2="26" stroke="#cbd5e1" stroke-width="14" stroke-linecap="round"/>
+  <circle cx="448" cy="24" r="14" fill="#facc15"/>
+
+  <!-- Base / Pés -->
+  <rect x="84" y="438" width="76" height="28" rx="12" fill="#0f172a"/>
+  <rect x="352" y="438" width="76" height="28" rx="12" fill="#0f172a"/>
+
+  <!-- Gabinete Portátil Pop Vermelho -->
+  <rect x="32" y="122" width="448" height="324" rx="56" fill="url(#redBody)" stroke="#4c0519" stroke-width="12"/>
+  <rect x="58" y="148" width="396" height="272" rx="40" fill="#f8fafc"/>
+
+  <!-- Tela à esquerda -->
+  <rect x="76" y="168" width="268" height="232" rx="34" fill="url(#cyanScreen)" stroke="#0f172a" stroke-width="10"/>
+  <!-- Símbolo Play + Reflexo retrô -->
+  <polygon points="184,234 184,334 268,284" fill="#ffffff" stroke="#0f172a" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M104 196 Q140 184 180 188" fill="none" stroke="#ffffff" stroke-opacity="0.6" stroke-width="12" stroke-linecap="round"/>
+
+  <!-- Dial redondo grande à direita -->
+  <circle cx="398" cy="224" r="36" fill="#1e293b" stroke="#0f172a" stroke-width="6"/>
+  <circle cx="398" cy="224" r="20" fill="#facc15"/>
+  <line x1="398" y1="224" x2="414" y2="208" stroke="#0f172a" stroke-width="6" stroke-linecap="round"/>
+
+  <circle cx="398" cy="310" r="24" fill="#334155" stroke="#0f172a" stroke-width="6"/>
+  <circle cx="398" cy="368" r="10" fill="#22c55e"/>
+</svg>

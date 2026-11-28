@@ -1,0 +1,126 @@
+export type PeriodCode = 'MANHA' | 'TARDE' | 'NOITE' | 'MADRUGADA';
+export type DayCode = 'DOM' | 'SEG' | 'TER' | 'QUA' | 'QUI' | 'SEX' | 'SAB';
+export type TvMode = 'PADRAO' | 'AOVIVO' | 'KIDS' | 'MUSICA';
+
+export interface VideoEntry {
+  id: string;
+  dia: string;
+  horarios: PeriodCode[];
+  kids: boolean;
+  musica: boolean;
+  c90?: boolean;
+}
+
+export interface ChannelInfo {
+  name: string;
+  number: number;
+  hidden?: boolean;
+  egg?: boolean;
+  videos: VideoEntry[];
+}
+
+export interface RawVideosLista {
+  v: number;
+  canais: Record<string, Array<[string, string, PeriodCode[], number, number?]>>;
+}
+
+export interface Tv90Catalog {
+  version: number;
+  channels: ChannelInfo[];
+  aspectRatios: Map<string, number>;
+  shortDurations: Record<string, number>;
+  removedIds: Set<string>;
+}
+
+export interface CreditChannel {
+  channelId: string;
+  name: string;
+  videoCount: number;
+  url: string;
+}
+
+export interface CreditsPayload {
+  updatedAt: number;
+  channels: CreditChannel[];
+}
+
+export interface MuralPost {
+  nome: string;
+  avatar: number;
+  cervejas: number;
+  mensagem: string;
+  ts: number;
+}
+
+export interface YoutubeOEmbedInfo {
+  title: string;
+  author_name?: string;
+  author_url?: string;
+  width?: number;
+  height?: number;
+  thumbnail_url?: string;
+}
+
+export type RemoteCommand =
+  | 'power'
+  | 'play'
+  | 'back'
+  | 'menu'
+  | 'ok'
+  | 'chup'
+  | 'chdown'
+  | 'next'
+  | 'prev'
+  | 'volup'
+  | 'voldown'
+  | 'mute'
+  | 'digit'
+  | 'info'
+  | 'clock'
+  | 'modes'
+  | 'tvfs'
+  | 'shortcut';
+
+export interface CastDeviceInfo {
+  id: string;
+  name: string;
+  model: string;
+  host: string;
+  port: number;
+}
+
+export interface CastEventPayload {
+  status: 'idle' | 'connecting' | 'connected' | 'error';
+  device?: CastDeviceInfo;
+  state?: Record<string, unknown>;
+  error?: string;
+}
+
+export interface DesktopBridge {
+  isElectron: true;
+  platform: string;
+  fetchText: (pathOrUrl: string) => Promise<{ ok: boolean; status: number; text: string }>;
+  postJson: (pathOrUrl: string, body: unknown, contentType?: string) => Promise<{ ok: boolean; status: number; text: string }>;
+  openExternal: (url: string) => Promise<void>;
+  setFullscreen: (on: boolean) => Promise<boolean>;
+  castDiscover: () => Promise<CastDeviceInfo[]>;
+  castConnect: (
+    device: CastDeviceInfo,
+    syncContext?: { channelNumber?: number; mode?: TvMode },
+  ) => Promise<{ ok: boolean; device: CastDeviceInfo }>;
+  castSend: (cmd: RemoteCommand, arg?: string) => Promise<{ ok: boolean }>;
+  castDisconnect: () => Promise<{ ok: boolean }>;
+  onCastEvent: (cb: (payload: CastEventPayload) => void) => () => void;
+  onWebviewContextMenu: (cb: (pos: { x: number; y: number }) => void) => () => void;
+}
+
+declare global {
+  interface Window {
+    tv90Desktop?: DesktopBridge;
+    TV90_LISTA?: RawVideosLista;
+    TV90_C90?: string[];
+    TV90_AR?: Record<string, string>;
+    TV90_CURTOS?: Record<string, number>;
+    TV90_REMOVIDOS?: string[];
+  }
+}

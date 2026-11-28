@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="c90Body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#6c717a"/>
+      <stop offset="55%" stop-color="#4d5159"/>
+      <stop offset="100%" stop-color="#35383f"/>
+    </linearGradient>
+    <linearGradient id="c90Bezel" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2c2f36"/>
+      <stop offset="100%" stop-color="#17191e"/>
+    </linearGradient>
+    <radialGradient id="c90Crt" cx="50%" cy="46%" r="62%">
+      <stop offset="0%" stop-color="#14453a"/>
+      <stop offset="65%" stop-color="#071f1a"/>
+      <stop offset="100%" stop-color="#030c0a"/>
+    </radialGradient>
+    <linearGradient id="c90Chrome" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f1f5f9"/>
+      <stop offset="50%" stop-color="#94a3b8"/>
+      <stop offset="100%" stop-color="#475569"/>
+    </linearGradient>
+    <radialGradient id="bombril" cx="40%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#d4d4d8"/>
+      <stop offset="55%" stop-color="#71717a"/>
+      <stop offset="100%" stop-color="#27272a"/>
+    </radialGradient>
+    <clipPath id="c90ScreenClip">
+      <rect x="66" y="138" width="380" height="248" rx="34"/>
+    </clipPath>
+  </defs>
+
+  <!-- Base da antena -->
+  <path d="M218 112 C218 88, 294 88, 294 112 Z" fill="#1e2025"/>
+
+  <!-- Hastes metálicas da antena em V -->
+  <line x1="256" y1="106" x2="112" y2="30" stroke="url(#c90Chrome)" stroke-width="11" stroke-linecap="round"/>
+  <line x1="256" y1="106" x2="400" y2="30" stroke="url(#c90Chrome)" stroke-width="11" stroke-linecap="round"/>
+
+  <!-- Buchas de Bombril nas pontas -->
+  <g transform="translate(142 46) rotate(-27)">
+    <ellipse cx="0" cy="0" rx="32" ry="18" fill="url(#bombril)" stroke="#18181b" stroke-width="3"/>
+    <path d="M-20 -4 Q-8 -12 4 -4 T22 -2 M-18 5 Q-4 12 10 4 T22 6" fill="none" stroke="#e4e4e7" stroke-opacity="0.55" stroke-width="2.5" stroke-linecap="round"/>
+  </g>
+  <g transform="translate(370 46) rotate(27)">
+    <ellipse cx="0" cy="0" rx="32" ry="18" fill="url(#bombril)" stroke="#18181b" stroke-width="3"/>
+    <path d="M-20 -4 Q-8 -12 4 -4 T22 -2 M-18 5 Q-4 12 10 4 T22 6" fill="none" stroke="#e4e4e7" stroke-opacity="0.55" stroke-width="2.5" stroke-linecap="round"/>
+  </g>
+  <circle cx="104" cy="26" r="7" fill="#cbd5e1"/>
+  <circle cx="408" cy="26" r="7" fill="#cbd5e1"/>
+
+  <!-- Pés discretos -->
+  <rect x="64" y="468" width="44" height="16" rx="5" fill="#181a1f"/>
+  <rect x="404" y="468" width="44" height="16" rx="5" fill="#181a1f"/>
+
+  <!-- Gabinete grafite clássico -->
+  <rect x="28" y="106" width="456" height="366" rx="18" fill="url(#c90Body)" stroke="#181a1f" stroke-width="10"/>
+  <rect x="38" y="116" width="436" height="346" rx="12" fill="none" stroke="#9ca3af" stroke-opacity="0.28" stroke-width="3"/>
+
+  <!-- Etiqueta 'nogy' na borda direita -->
+  <path d="M466 232 L486 236 L484 294 L464 290 Z" fill="#f3dec4" stroke="#785a3c" stroke-width="2"/>
+  <text x="476" y="264" text-anchor="middle" font-family="monospace" font-weight="700" font-size="13" fill="#292524" transform="rotate(-90 476 264)">nogy</text>
+
+  <!-- Moldura interna da tela -->
+  <rect x="54" y="126" width="404" height="272" rx="40" fill="url(#c90Bezel)"/>
+
+  <!-- Tela CRT -->
+  <g clip-path="url(#c90ScreenClip)">
+    <rect x="66" y="138" width="380" height="248" fill="url(#c90Crt)"/>
+    <!-- Barrinhas sutis no topo para identidade colorida TV -->
+    <rect x="96" y="158" width="320" height="12" rx="6" fill="#0f172a" fill-opacity="0.5"/>
+    <!-- Número 90 em fósforo verde -->
+    <text x="256" y="302" text-anchor="middle" font-family="monospace" font-weight="900" font-size="156" fill="#4ade80" letter-spacing="6">90</text>
+    <!-- Scanlines -->
+    <g stroke="#000" stroke-opacity="0.25" stroke-width="4">
+      <line x1="66" y1="164" x2="446" y2="164"/>
+      <line x1="66" y1="196" x2="446" y2="196"/>
+      <line x1="66" y1="228" x2="446" y2="228"/>
+      <line x1="66" y1="260" x2="446" y2="260"/>
+      <line x1="66" y1="292" x2="446" y2="292"/>
+      <line x1="66" y1="324" x2="446" y2="324"/>
+      <line x1="66" y1="356" x2="446" y2="356"/>
+    </g>
+    <!-- Reflexo vidro CRT -->
+    <path d="M84 154 Q180 144 260 150" fill="none" stroke="#ffffff" stroke-opacity="0.22" stroke-width="12" stroke-linecap="round"/>
+  </g>
+  <rect x="66" y="138" width="380" height="248" rx="34" fill="none" stroke="#0f1115" stroke-width="8"/>
+
+  <!-- Plaqueta central CANAL 90 + 3 listras (azul/vermelho/amarelo) -->
+  <rect x="180" y="384" width="152" height="30" rx="10" fill="#272a30" stroke="#525866" stroke-width="3"/>
+  <rect x="192" y="392" width="18" height="4" rx="1" fill="#2563eb"/>
+  <rect x="192" y="397" width="18" height="4" rx="1" fill="#dc2626"/>
+  <rect x="192" y="402" width="18" height="4" rx="1" fill="#facc15"/>
+  <text x="270" y="405" text-anchor="middle" font-family="sans-serif" font-weight="800" font-size="18" fill="#f8fafc" letter-spacing="1">CANAL 90</text>
+
+  <!-- LED vermelho à esquerda -->
+  <circle cx="76" cy="438" r="9" fill="#ef4444" stroke="#7f1d1d" stroke-width="2"/>
+
+  <!-- Painel inferior de botões -->
+  <rect x="106" y="420" width="300" height="42" rx="10" fill="#2b2e35" stroke="#181a1f" stroke-width="3"/>
+  <rect x="118" y="427" width="34" height="28" rx="6" fill="#444851" stroke="#181a1f" stroke-width="2"/>
+  <rect x="166" y="427" width="32" height="28" rx="6" fill="#444851" stroke="#181a1f" stroke-width="2"/>
+  <rect x="204" y="427" width="32" height="28" rx="6" fill="#444851" stroke="#181a1f" stroke-width="2"/>
+  <circle cx="256" cy="441" r="14" fill="#444851" stroke="#181a1f" stroke-width="2"/>
+  <rect x="276" y="427" width="32" height="28" rx="6" fill="#444851" stroke="#181a1f" stroke-width="2"/>
+  <rect x="314" y="427" width="32" height="28" rx="6" fill="#444851" stroke="#181a1f" stroke-width="2"/>
+  <rect x="358" y="427" width="36" height="28" rx="6" fill="#3a3d45" stroke="#181a1f" stroke-width="2"/>
+</svg>

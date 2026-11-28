@@ -1,0 +1,38 @@
+{
+  "name": "tv90-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Cliente multiplataforma (Web/Desktop/Mobile) para a TV 90 (https://tv90.com.br/) implementando Estratégia A (Player Nativo) e Estratégia B (Wrapper Oficial).",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "start": "bash ./iniciar.sh",
+    "start:dev": "bash ./iniciar.sh dev",
+    "start:web": "bash ./iniciar.sh web",
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "electron:dev": "ELECTRON_DEV=1 electron .",
+    "electron:start": "npm run build && electron ."
+  },
+  "dependencies": {
+    "@capacitor/core": "^7.0.0",
+    "castv2-client": "^1.2.0",
+    "lucide-react": "^0.475.0",
+    "multicast-dns": "^7.2.5",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/react": "^19.0.8",
+    "@types/react-dom": "^19.0.3",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "^35.0.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.2.0",
+    "vitest": "^3.0.0"
+  }
+}

@@ -11,6 +11,11 @@ const { Client, Application, DefaultMediaReceiver, JsonController } = require('c
 
 const TV90_APP_ID = '51F1CFC5';
 const TV90_NAMESPACE = 'urn:x-cast:br.com.tv90';
+// Portas já liberadas no firewalld local (serviço kdeconnect 1714-1764 + 1745)
+const PREFERRED_MEDIA_PORTS = [
+  1746, 1747, 1748, 1749, 1750, 1751, 1752, 1753, 1754, 1755, 1756, 1757, 1758, 1759, 1760, 1761,
+  1762, 1763, 1764, 1745, 0,
+];
 
 function Tv90CastApp(client, session) {
   Application.call(this, client, session);
@@ -83,7 +88,7 @@ function extractDirectStream(videoId) {
       '--extractor-args',
       'youtube:player_client=default,android',
       '-f',
-      '18/best[ext=mp4][acodec!=none][vcodec!=none]/best[acodec!=none][vcodec!=none]',
+      '18/best[ext=mp4][vcodec^=avc1][acodec!=none][protocol^=http]/best[ext=mp4][vcodec!=none][acodec!=none][protocol^=http]/best[vcodec!=none][acodec!=none][protocol^=http]',
       '-J',
       `https://www.youtube.com/watch?v=${videoId}`,
     ];
@@ -99,12 +104,15 @@ function extractDirectStream(videoId) {
           reject(new Error('URL direta de vídeo não encontrada pelo yt-dlp.'));
           return;
         }
+        const ext = info.ext || 'mp4';
+        const contentType = ext === 'webm' ? 'video/webm' : 'video/mp4';
         resolve({
           url: info.url,
           headers: info.http_headers || {},
           title: info.title || 'TV 90',
           duration: Number(info.duration || 0),
-          ext: info.ext || 'mp4',
+          ext,
+          contentType,
         });
       } catch (parseErr) {
         reject(new Error(`Erro ao ler saída do yt-dlp: ${parseErr.message}`));
@@ -113,10 +121,17 @@ function extractDirectStream(videoId) {
   });
 }
 
-function proxyUpstreamRequest(targetUrl, upstreamHeaders, clientReq, clientRes, redirects = 0) {
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'Range, Content-Type, Accept, Origin',
+  'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges',
+  'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+};
+
+function proxyUpstreamRequest(streamEntry, clientReq, clientRes, targetUrl = streamEntry.url, redirects = 0) {
   const parsed = new URL(targetUrl);
   const transport = parsed.protocol === 'https:' ? https : http;
-  const reqHeaders = { ...upstreamHeaders };
+  const reqHeaders = { ...streamEntry.headers };
   if (clientReq.headers.range) {
     reqHeaders.Range = clientReq.headers.range;
   }
@@ -131,14 +146,15 @@ function proxyUpstreamRequest(targetUrl, upstreamHeaders, clientReq, clientRes, 
       const status = upstreamRes.statusCode || 200;
       if ([301, 302, 303, 307, 308].includes(status) && upstreamRes.headers.location && redirects < 3) {
         upstreamRes.resume();
-        proxyUpstreamRequest(upstreamRes.headers.location, upstreamHeaders, clientReq, clientRes, redirects + 1);
+        proxyUpstreamRequest(streamEntry, clientReq, clientRes, upstreamRes.headers.location, redirects + 1);
         return;
       }
 
       const outHeaders = {
-        'Content-Type': upstreamRes.headers['content-type'] || 'video/mp4',
+        ...CORS_HEADERS,
+        'Content-Type': upstreamRes.headers['content-type'] || streamEntry.contentType || 'video/mp4',
         'Accept-Ranges': upstreamRes.headers['accept-ranges'] || 'bytes',
-        'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'no-store',
       };
       if (upstreamRes.headers['content-length']) {
         outHeaders['Content-Length'] = upstreamRes.headers['content-length'];
@@ -163,7 +179,7 @@ function proxyUpstreamRequest(targetUrl, upstreamHeaders, clientReq, clientRes, 
 
   upstreamReq.on('error', () => {
     if (!clientRes.headersSent) {
-      clientRes.writeHead(502);
+      clientRes.writeHead(502, CORS_HEADERS);
     }
     clientRes.end();
   });
@@ -235,6 +251,35 @@ function discoverCastDevices(timeoutMs = 2500) {
   });
 }
 
+function listenOnPreferredPort(server) {
+  return new Promise((resolve, reject) => {
+    let idx = 0;
+    const tryNext = () => {
+      if (idx >= PREFERRED_MEDIA_PORTS.length) {
+        reject(new Error('Nenhuma porta disponível para servidor de mídia Cast.'));
+        return;
+      }
+      const port = PREFERRED_MEDIA_PORTS[idx++];
+      const onError = (err) => {
+        server.removeListener('listening', onListening);
+        if (err && (err.code === 'EADDRINUSE' || err.code === 'EACCES')) {
+          tryNext();
+        } else {
+          reject(err);
+        }
+      };
+      const onListening = () => {
+        server.removeListener('error', onError);
+        resolve(server.address().port);
+      };
+      server.once('error', onError);
+      server.once('listening', onListening);
+      server.listen(port, '0.0.0.0');
+    };
+    tryNext();
+  });
+}
+
 class CastSessionManager {
   constructor(emitEvent) {
     this.emitEvent = emitEvent;
@@ -250,32 +295,49 @@ class CastSessionManager {
   }
 
   async ensureMediaServer() {
-    if (this.mediaServer) return this.mediaPort;
-    return new Promise((resolve, reject) => {
-      const server = http.createServer((req, res) => {
-        const cleanPath = (req.url || '/').split('?')[0];
-        const m = /^\/cast-media\/([a-f0-9]+)\.mp4$/i.exec(cleanPath);
-        const streamEntry = m ? this.activeStreams.get(m[1]) : null;
-        if (!streamEntry) {
-          res.writeHead(404);
-          res.end();
-          return;
-        }
-        proxyUpstreamRequest(streamEntry.url, streamEntry.headers, req, res);
-      });
-      server.on('error', reject);
-      server.listen(0, '0.0.0.0', () => {
-        this.mediaServer = server;
-        this.mediaPort = server.address().port;
-        resolve(this.mediaPort);
-      });
+    if (this.mediaServer && this.mediaPort) return this.mediaPort;
+    const server = http.createServer((req, res) => {
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204, { ...CORS_HEADERS, 'Access-Control-Max-Age': '86400' });
+        res.end();
+        return;
+      }
+      const cleanPath = (req.url || '/').split('?')[0];
+      const m = /^\/cast-media\/([a-f0-9]+)\.(?:mp4|webm)$/i.exec(cleanPath);
+      const streamEntry = m ? this.activeStreams.get(m[1]) : null;
+      if (!streamEntry) {
+        res.writeHead(404, CORS_HEADERS);
+        res.end();
+        return;
+      }
+      proxyUpstreamRequest(streamEntry, req, res);
     });
+    const port = await listenOnPreferredPort(server);
+    this.mediaServer = server;
+    this.mediaPort = port;
+    return port;
   }
 
   async connect(device, syncContext = {}) {
-    this.disconnect();
-
     const castType = syncContext.castType === 'tv90_app' || !syncContext.videoId ? 'tv90_app' : 'exact';
+
+    // Reutiliza sessão DefaultMediaReceiver já conectada no mesmo aparelho
+    if (
+      castType === 'exact' &&
+      this.client &&
+      this.app &&
+      this.castType === 'exact' &&
+      this.device?.host === device.host
+    ) {
+      return this.loadIntoActivePlayer(device, syncContext);
+    }
+
+    const hadSession = Boolean(this.client || this.app);
+    this.disconnect();
+    if (hadSession) {
+      await new Promise((r) => setTimeout(r, 350));
+    }
+
     this.castType = castType;
     this.device = device;
 
@@ -285,9 +347,7 @@ class CastSessionManager {
     return this.connectTv90App(device, syncContext);
   }
 
-  async connectExactMedia(device, syncContext) {
-    this.emitEvent({ status: 'connecting', castType: 'exact', device });
-
+  async prepareStreamMedia(syncContext) {
     const stream = await extractDirectStream(syncContext.videoId);
     const port = await this.ensureMediaServer();
     const lanIp = getLocalLanIp();
@@ -295,9 +355,56 @@ class CastSessionManager {
     this.activeStreams.clear();
     this.activeStreams.set(token, stream);
 
-    const mediaUrl = `http://${lanIp}:${port}/cast-media/${token}.mp4`;
+    const mediaUrl = `http://${lanIp}:${port}/cast-media/${token}.${stream.ext === 'webm' ? 'webm' : 'mp4'}`;
     const chNum = syncContext.channelNumber ? String(syncContext.channelNumber).padStart(2, '0') : '';
     const chLabel = chNum && syncContext.channelName ? `CH ${chNum} ${syncContext.channelName} • TV 90` : 'TV 90';
+
+    const media = {
+      contentId: mediaUrl,
+      contentType: stream.contentType || 'video/mp4',
+      streamType: 'BUFFERED',
+      duration: stream.duration > 0 ? stream.duration : undefined,
+      metadata: {
+        type: 0,
+        metadataType: 0,
+        title: syncContext.title || stream.title,
+        subtitle: chLabel,
+      },
+    };
+    const startAt = Math.max(0, Math.floor(Number(syncContext.currentTime || 0)));
+    return { stream, media, startAt };
+  }
+
+  async loadIntoActivePlayer(device, syncContext) {
+    this.emitEvent({ status: 'connecting', castType: 'exact', device });
+    const { stream, media, startAt } = await this.prepareStreamMedia(syncContext);
+    return new Promise((resolve, reject) => {
+      this.app.load(media, { autoplay: true, currentTime: startAt }, (loadErr, status) => {
+        if (loadErr) {
+          this.emitEvent({ status: 'error', error: loadErr.message || String(loadErr) });
+          reject(loadErr);
+          return;
+        }
+        this.emitEvent({
+          status: 'connected',
+          castType: 'exact',
+          device,
+          playerState: status?.playerState || 'BUFFERING',
+          state: {
+            ch: syncContext.channelNumber,
+            name: syncContext.channelName,
+            title: syncContext.title || stream.title,
+            currentTime: startAt,
+          },
+        });
+        resolve({ ok: true, device, castType: 'exact' });
+      });
+    });
+  }
+
+  async connectExactMedia(device, syncContext) {
+    this.emitEvent({ status: 'connecting', castType: 'exact', device });
+    const { stream, media, startAt } = await this.prepareStreamMedia(syncContext);
 
     return new Promise((resolve, reject) => {
       const client = new Client();
@@ -331,6 +438,16 @@ class CastSessionManager {
           this.app = player;
 
           player.on('status', (status) => {
+            if (status.playerState === 'IDLE' && status.idleReason === 'ERROR') {
+              this.emitEvent({
+                status: 'error',
+                castType: 'exact',
+                device,
+                playerState: 'ERROR',
+                error: 'A TV não conseguiu reproduzir o fluxo de mídia (verifique firewall/rede na porta local).',
+              });
+              return;
+            }
             this.emitEvent({
               status: 'connected',
               castType: 'exact',
@@ -351,19 +468,6 @@ class CastSessionManager {
             this.emitEvent({ status: 'idle' });
           });
 
-          const media = {
-            contentId: mediaUrl,
-            contentType: 'video/mp4',
-            streamType: 'BUFFERED',
-            metadata: {
-              type: 0,
-              metadataType: 0,
-              title: syncContext.title || stream.title,
-              subtitle: chLabel,
-            },
-          };
-
-          const startAt = Math.max(0, Math.floor(Number(syncContext.currentTime || 0)));
           player.load(media, { autoplay: true, currentTime: startAt }, (loadErr, status) => {
             if (loadErr) {
               fail(loadErr);
@@ -472,7 +576,6 @@ class CastSessionManager {
             }
 
             if (msg.state.powered && !synced) {
-              // Aguarda fim da intro (~3.8s) para os dígitos não serem ignorados
               setTimeout(() => applySync(app), 3800);
             }
           });
@@ -486,7 +589,6 @@ class CastSessionManager {
           this.emitEvent({ status: 'connected', castType: 'tv90_app', device });
           app.sendCmd('hello');
 
-          // Fallback caso o receiver já esteja ligado ou demore a enviar state
           setTimeout(() => {
             if (!synced && this.app === app) applySync(app);
           }, 6500);
@@ -568,6 +670,7 @@ class CastSessionManager {
         // ignore
       }
       this.mediaServer = null;
+      this.mediaPort = 0;
     }
   }
 }

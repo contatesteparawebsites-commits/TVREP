@@ -193,7 +193,7 @@ app.whenReady().then(() => {
 
 app.on('window-all-closed', () => {
   if (castManager) {
-    castManager.disconnect();
+    castManager.shutdown();
   }
   if (localServer) {
     localServer.close();

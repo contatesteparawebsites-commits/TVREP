@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Cast,
   ExternalLink,
+  Pause,
+  Play,
   Power,
   RefreshCw,
   Square,
@@ -15,21 +17,32 @@ import type { CastDeviceInfo, CastEventPayload, RemoteCommand, TvMode } from '..
 
 interface CastModalProps {
   open: boolean;
+  videoId?: string | null;
+  videoTitle?: string;
+  currentTime?: number;
   currentChannelNumber?: number;
+  currentChannelName?: string;
   currentMode?: TvMode;
+  onCastStarted?: () => void;
   onClose: () => void;
   onOpenExternal: (url: string) => void;
 }
 
 export function CastModal({
   open,
+  videoId,
+  videoTitle,
+  currentTime = 0,
   currentChannelNumber,
+  currentChannelName,
   currentMode,
+  onCastStarted,
   onClose,
   onOpenExternal,
 }: CastModalProps) {
   const isElectron = typeof window !== 'undefined' && Boolean(window.tv90Desktop?.isElectron);
 
+  const [castType, setCastType] = useState<'exact' | 'tv90_app'>(videoId ? 'exact' : 'tv90_app');
   const [devices, setDevices] = useState<CastDeviceInfo[]>([]);
   const [scanning, setScanning] = useState(false);
   const [castState, setCastState] = useState<CastEventPayload>({ status: 'idle' });
@@ -41,6 +54,12 @@ export function CastModal({
   const [pinTvState, setPinTvState] = useState<Record<string, unknown> | null>(null);
   const [pinError, setPinError] = useState('');
   const senderRef = useRef<Tv90SmartTvSender | null>(null);
+
+  useEffect(() => {
+    if (!videoId && castType === 'exact') {
+      setCastType('tv90_app');
+    }
+  }, [videoId, castType]);
 
   const scanDevices = useCallback(async () => {
     if (!window.tv90Desktop?.isElectron) return;
@@ -76,10 +95,17 @@ export function CastModal({
     if (!window.tv90Desktop) return;
     setCastError('');
     try {
+      const effectiveType = videoId ? castType : 'tv90_app';
       await window.tv90Desktop.castConnect(dev, {
+        castType: effectiveType,
+        videoId: videoId || undefined,
+        title: videoTitle || undefined,
+        currentTime,
         channelNumber: currentChannelNumber,
+        channelName: currentChannelName,
         mode: currentMode,
       });
+      onCastStarted?.();
     } catch (err) {
       setCastError(err instanceof Error ? err.message : 'Não foi possível conectar ao Chromecast.');
     }
@@ -146,6 +172,7 @@ export function CastModal({
 
   const isAnyConnected = castState.status === 'connected' || Boolean(pinConnectedCode);
   const activeState = castState.state || pinTvState;
+  const activeCastType = castState.status === 'connected' ? castState.castType : 'tv90_app';
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Transmitir para TV">
@@ -154,7 +181,9 @@ export function CastModal({
           <div>
             <h2>Transmitir para a TV</h2>
             <p className="modal-sub">
-              Envie a programação da TV 90 para Chromecast / Google TV na rede ou conecte uma Smart TV.
+              {videoTitle
+                ? `No ar: CH ${String(currentChannelNumber ?? 0).padStart(2, '0')} ${currentChannelName ?? ''} — ${videoTitle}`
+                : 'Envie a programação da TV 90 para Chromecast / Google TV ou Smart TV.'}
             </p>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Fechar">
@@ -175,6 +204,7 @@ export function CastModal({
                 {activeState && typeof activeState.ch === 'number'
                   ? ` • CH ${String(activeState.ch).padStart(2, '0')} ${String(activeState.name ?? '')}`
                   : ''}
+                {castState.playerState ? ` (${castState.playerState})` : ''}
               </span>
               <button
                 type="button"
@@ -185,24 +215,46 @@ export function CastModal({
               </button>
             </div>
             <div className="cast-remote-row">
-              <button type="button" className="dock-btn" onClick={() => sendActiveCommand('power')}>
-                <Power size={14} /> Power
-              </button>
-              <button type="button" className="dock-btn" onClick={() => sendActiveCommand('chdown')}>
-                CH-
-              </button>
-              <button type="button" className="dock-btn" onClick={() => sendActiveCommand('chup')}>
-                CH+
-              </button>
-              <button type="button" className="dock-btn" onClick={() => sendActiveCommand('voldown')}>
-                VOL-
-              </button>
-              <button type="button" className="dock-btn" onClick={() => sendActiveCommand('volup')}>
-                <Volume2 size={14} /> VOL+
-              </button>
-              <button type="button" className="dock-btn" onClick={() => sendActiveCommand('mute')}>
-                <VolumeX size={14} /> Mudo
-              </button>
+              {activeCastType === 'exact' ? (
+                <>
+                  <button type="button" className="dock-btn" onClick={() => sendActiveCommand('play')}>
+                    <Play size={14} /> Play
+                  </button>
+                  <button type="button" className="dock-btn" onClick={() => sendActiveCommand('pause')}>
+                    <Pause size={14} /> Pausar
+                  </button>
+                  <button type="button" className="dock-btn" onClick={() => sendActiveCommand('voldown')}>
+                    VOL-
+                  </button>
+                  <button type="button" className="dock-btn" onClick={() => sendActiveCommand('volup')}>
+                    <Volume2 size={14} /> VOL+
+                  </button>
+                  <button type="button" className="dock-btn" onClick={() => sendActiveCommand('mute')}>
+                    <VolumeX size={14} /> Mudo
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button type="button" className="dock-btn" onClick={() => sendActiveCommand('power')}>
+                    <Power size={14} /> Power
+                  </button>
+                  <button type="button" className="dock-btn" onClick={() => sendActiveCommand('chdown')}>
+                    CH-
+                  </button>
+                  <button type="button" className="dock-btn" onClick={() => sendActiveCommand('chup')}>
+                    CH+
+                  </button>
+                  <button type="button" className="dock-btn" onClick={() => sendActiveCommand('voldown')}>
+                    VOL-
+                  </button>
+                  <button type="button" className="dock-btn" onClick={() => sendActiveCommand('volup')}>
+                    <Volume2 size={14} /> VOL+
+                  </button>
+                  <button type="button" className="dock-btn" onClick={() => sendActiveCommand('mute')}>
+                    <VolumeX size={14} /> Mudo
+                  </button>
+                </>
+              )}
             </div>
           </div>
         )}
@@ -217,6 +269,25 @@ export function CastModal({
               </button>
             )}
           </div>
+
+          {isElectron && videoId && (
+            <div className="cast-type-switch">
+              <button
+                type="button"
+                className={`mode-chip ${castType === 'exact' ? 'active' : ''}`}
+                onClick={() => setCastType('exact')}
+              >
+                Mesmo programa atual (vídeo exato)
+              </button>
+              <button
+                type="button"
+                className={`mode-chip ${castType === 'tv90_app' ? 'active' : ''}`}
+                onClick={() => setCastType('tv90_app')}
+              >
+                App TV 90 na TV (mesmo canal)
+              </button>
+            </div>
+          )}
 
           {!isElectron ? (
             <div className="cast-web-note">
@@ -254,7 +325,7 @@ export function CastModal({
                   >
                     <Cast size={14} />{' '}
                     {castState.status === 'connecting' && castState.device?.id === dev.id
-                      ? 'Conectando...'
+                      ? 'Preparando...'
                       : 'Transmitir'}
                   </button>
                 </div>

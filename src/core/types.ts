@@ -64,6 +64,7 @@ export interface YoutubeOEmbedInfo {
 export type RemoteCommand =
   | 'power'
   | 'play'
+  | 'pause'
   | 'back'
   | 'menu'
   | 'ok'
@@ -89,8 +90,20 @@ export interface CastDeviceInfo {
   port: number;
 }
 
+export interface CastSyncContext {
+  castType?: 'exact' | 'tv90_app';
+  videoId?: string;
+  title?: string;
+  channelNumber?: number;
+  channelName?: string;
+  mode?: TvMode;
+  currentTime?: number;
+}
+
 export interface CastEventPayload {
   status: 'idle' | 'connecting' | 'connected' | 'error';
+  castType?: 'exact' | 'tv90_app';
+  playerState?: string;
   device?: CastDeviceInfo;
   state?: Record<string, unknown>;
   error?: string;
@@ -106,8 +119,8 @@ export interface DesktopBridge {
   castDiscover: () => Promise<CastDeviceInfo[]>;
   castConnect: (
     device: CastDeviceInfo,
-    syncContext?: { channelNumber?: number; mode?: TvMode },
-  ) => Promise<{ ok: boolean; device: CastDeviceInfo }>;
+    syncContext?: CastSyncContext,
+  ) => Promise<{ ok: boolean; device: CastDeviceInfo; castType?: 'exact' | 'tv90_app' }>;
   castSend: (cmd: RemoteCommand, arg?: string) => Promise<{ ok: boolean }>;
   castDisconnect: () => Promise<{ ok: boolean }>;
   onCastEvent: (cb: (payload: CastEventPayload) => void) => () => void;

@@ -66,6 +66,7 @@ export function NativePlayerApp({ onOpenExternal }: NativePlayerAppProps) {
   const seenByChannelRef = useRef<Map<number, string[]>>(new Map());
   const poolRecentRef = useRef<string[]>([]);
   const brokenRef = useRef<Set<string>>(new Set());
+  const currentTimeRef = useRef<number>(0);
   const osdTimerRef = useRef<number | null>(null);
   const digitTimerRef = useRef<number | null>(null);
   const bridgeRef = useRef<Tv90RemoteBridge | null>(null);
@@ -95,7 +96,9 @@ export function NativePlayerApp({ onOpenExternal }: NativePlayerAppProps) {
         poolRecentRef.current = [...poolRecentRef.current.slice(-30), picked.video.id];
         setChannelIdx(chIndex >= 0 ? chIndex : targetIdx);
         setVideoId(picked.video.id);
-        setStartSec(computeRandomStartTime(picked.video.id, targetMode, cat.shortDurations));
+        const s = computeRandomStartTime(picked.video.id, targetMode, cat.shortDurations);
+        currentTimeRef.current = s;
+        setStartSec(s);
         showOsd();
         return;
       }
@@ -114,7 +117,9 @@ export function NativePlayerApp({ onOpenExternal }: NativePlayerAppProps) {
       seenByChannelRef.current.set(ch.number, [...seen.slice(-299), next.id]);
       setChannelIdx(targetIdx);
       setVideoId(next.id);
-      setStartSec(computeRandomStartTime(next.id, targetMode, cat.shortDurations));
+      const s = computeRandomStartTime(next.id, targetMode, cat.shortDurations);
+      currentTimeRef.current = s;
+      setStartSec(s);
       showOsd();
     },
     [showOsd],
@@ -455,6 +460,9 @@ export function NativePlayerApp({ onOpenExternal }: NativePlayerAppProps) {
               playFromChannel(catalog, channelIdx, mode, videoId);
             }
           }}
+          onTimeUpdate={(sec) => {
+            currentTimeRef.current = sec;
+          }}
         />
 
         {powered && (osdVisible || digitBuffer) && (
@@ -628,8 +636,13 @@ export function NativePlayerApp({ onOpenExternal }: NativePlayerAppProps) {
       />
       <CastModal
         open={castOpen}
+        videoId={videoId}
+        videoTitle={videoTitle}
+        currentTime={currentTimeRef.current}
         currentChannelNumber={currentChannel?.number}
+        currentChannelName={currentChannel?.name}
         currentMode={mode}
+        onCastStarted={() => setMuted(true)}
         onClose={() => setCastOpen(false)}
         onOpenExternal={onOpenExternal}
       />

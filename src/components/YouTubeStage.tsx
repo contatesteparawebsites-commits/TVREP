@@ -15,6 +15,7 @@ interface YouTubeStageProps {
   onVideoStarted?: () => void;
   onVideoEnded?: () => void;
   onVideoError?: (code: number) => void;
+  onTimeUpdate?: (seconds: number) => void;
 }
 
 export function YouTubeStage({
@@ -30,6 +31,7 @@ export function YouTubeStage({
   onVideoStarted,
   onVideoEnded,
   onVideoError,
+  onTimeUpdate,
 }: YouTubeStageProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const staticCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -132,8 +134,11 @@ export function YouTubeStage({
       try {
         const data = JSON.parse(ev.data) as {
           event?: string;
-          info?: number | { playerState?: number; errorCode?: number };
+          info?: number | { playerState?: number; errorCode?: number; currentTime?: number };
         };
+        if (typeof data.info === 'object' && typeof data.info?.currentTime === 'number') {
+          onTimeUpdate?.(data.info.currentTime);
+        }
         const ps =
           data.event === 'onStateChange' && typeof data.info === 'number'
             ? data.info
@@ -173,7 +178,7 @@ export function YouTubeStage({
 
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);
-  }, [powered, videoId, captionsEnabled, onVideoStarted, onVideoEnded, onVideoError]);
+  }, [powered, videoId, captionsEnabled, onVideoStarted, onVideoEnded, onVideoError, onTimeUpdate]);
 
   useEffect(() => {
     if (!powered || !videoId) return;

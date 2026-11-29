@@ -292,6 +292,10 @@ class CastSessionManager {
     this.activeStreams = new Map();
     this.currentVolume = 0.8;
     this.currentMuted = false;
+    this.currentMeta = null;
+    this.currentToken = '';
+    this.finishedToken = '';
+    this.tv90Synced = false;
   }
 
   async ensureMediaServer() {
@@ -329,11 +333,28 @@ class CastSessionManager {
       this.castType === 'exact' &&
       this.device?.host === device.host
     ) {
-      return this.loadIntoActivePlayer(device, syncContext);
+      try {
+        return await this.loadIntoActivePlayer(device, syncContext);
+      } catch {
+        // Sessão antiga fechou ou expirou: reconecta de forma transparente
+      }
+    }
+
+    // Reutiliza sessão TV 90 oficial já conectada no mesmo aparelho
+    if (
+      castType === 'tv90_app' &&
+      this.client &&
+      this.app &&
+      this.castType === 'tv90_app' &&
+      this.device?.host === device.host &&
+      this.tv90Synced
+    ) {
+      this.applyTv90ChannelSync(this.app, syncContext);
+      return { ok: true, device, castType: 'tv90_app' };
     }
 
     const hadSession = Boolean(this.client || this.app);
-    this.disconnect();
+    this.disconnect(true);
     if (hadSession) {
       await new Promise((r) => setTimeout(r, 350));
     }
@@ -354,6 +375,14 @@ class CastSessionManager {
     const token = crypto.randomBytes(12).toString('hex');
     this.activeStreams.clear();
     this.activeStreams.set(token, stream);
+    this.currentToken = token;
+    this.finishedToken = '';
+    this.currentMeta = {
+      videoId: syncContext.videoId,
+      channelNumber: syncContext.channelNumber,
+      channelName: syncContext.channelName,
+      title: syncContext.title || stream.title,
+    };
 
     const mediaUrl = `http://${lanIp}:${port}/cast-media/${token}.${stream.ext === 'webm' ? 'webm' : 'mp4'}`;
     const chNum = syncContext.channelNumber ? String(syncContext.channelNumber).padStart(2, '0') : '';
@@ -367,21 +396,82 @@ class CastSessionManager {
       metadata: {
         type: 0,
         metadataType: 0,
-        title: syncContext.title || stream.title,
+        title: this.currentMeta.title,
         subtitle: chLabel,
       },
     };
     const startAt = Math.max(0, Math.floor(Number(syncContext.currentTime || 0)));
-    return { stream, media, startAt };
+    return { stream, media, startAt, token };
+  }
+
+  attachExactPlayerListeners(client, player, device) {
+    player.on('status', (status) => {
+      if (this.client !== client || this.app !== player) return;
+      const meta = this.currentMeta || {};
+
+      if (status.playerState === 'IDLE' && status.idleReason === 'ERROR') {
+        this.emitEvent({
+          status: 'error',
+          castType: 'exact',
+          device,
+          playerState: 'ERROR',
+          error: 'A TV não conseguiu reproduzir o fluxo de mídia (verifique firewall/rede na porta local).',
+        });
+        return;
+      }
+
+      if (status.playerState === 'IDLE' && status.idleReason === 'FINISHED') {
+        if (this.finishedToken === this.currentToken) return;
+        this.finishedToken = this.currentToken;
+      }
+
+      this.emitEvent({
+        status: 'connected',
+        castType: 'exact',
+        device,
+        playerState: status.playerState,
+        state: {
+          videoId: meta.videoId,
+          ch: meta.channelNumber,
+          name: meta.channelName,
+          title: meta.title,
+          currentTime: status.currentTime,
+          idleReason: status.idleReason,
+        },
+      });
+    });
+
+    player.on('close', () => {
+      if (this.client !== client || this.app !== player) return;
+      this.app = null;
+      this.emitEvent({ status: 'idle' });
+    });
   }
 
   async loadIntoActivePlayer(device, syncContext) {
+    const activeClient = this.client;
+    const activePlayer = this.app;
     this.emitEvent({ status: 'connecting', castType: 'exact', device });
-    const { stream, media, startAt } = await this.prepareStreamMedia(syncContext);
+    const { media, startAt } = await this.prepareStreamMedia(syncContext);
+    const meta = this.currentMeta || {};
+
     return new Promise((resolve, reject) => {
-      this.app.load(media, { autoplay: true, currentTime: startAt }, (loadErr, status) => {
+      if (this.client !== activeClient || this.app !== activePlayer) {
+        reject(new Error('Sessão Cast substituída'));
+        return;
+      }
+      let done = false;
+      const timer = setTimeout(() => {
+        if (done) return;
+        done = true;
+        reject(new Error('Timeout ao carregar novo vídeo na sessão Cast'));
+      }, 8000);
+
+      activePlayer.load(media, { autoplay: true, currentTime: startAt }, (loadErr, status) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
         if (loadErr) {
-          this.emitEvent({ status: 'error', error: loadErr.message || String(loadErr) });
           reject(loadErr);
           return;
         }
@@ -391,9 +481,10 @@ class CastSessionManager {
           device,
           playerState: status?.playerState || 'BUFFERING',
           state: {
-            ch: syncContext.channelNumber,
-            name: syncContext.channelName,
-            title: syncContext.title || stream.title,
+            videoId: meta.videoId,
+            ch: meta.channelNumber,
+            name: meta.channelName,
+            title: meta.title,
             currentTime: startAt,
           },
         });
@@ -404,7 +495,8 @@ class CastSessionManager {
 
   async connectExactMedia(device, syncContext) {
     this.emitEvent({ status: 'connecting', castType: 'exact', device });
-    const { stream, media, startAt } = await this.prepareStreamMedia(syncContext);
+    const { media, startAt } = await this.prepareStreamMedia(syncContext);
+    const meta = this.currentMeta || {};
 
     return new Promise((resolve, reject) => {
       const client = new Client();
@@ -414,61 +506,44 @@ class CastSessionManager {
       const fail = (err) => {
         if (settled) return;
         settled = true;
-        this.disconnect();
+        if (this.client === client) {
+          this.disconnect();
+        }
         this.emitEvent({ status: 'error', error: err.message || String(err) });
         reject(err);
       };
 
       client.on('error', (err) => {
+        if (this.client !== client) return;
         this.emitEvent({ status: 'error', error: err.message || String(err) });
         if (!settled) fail(err);
       });
 
+      client.on('close', () => {
+        if (this.client !== client) return;
+        this.client = null;
+        this.app = null;
+        this.emitEvent({ status: 'idle' });
+      });
+
       client.connect({ host: device.host, port: device.port || 8009 }, () => {
+        if (this.client !== client) return;
         client.getVolume((_vErr, vol) => {
           if (vol && typeof vol.level === 'number') this.currentVolume = vol.level;
           if (vol && typeof vol.muted === 'boolean') this.currentMuted = vol.muted;
         });
 
         client.launch(DefaultMediaReceiver, (err, player) => {
+          if (this.client !== client) return;
           if (err || !player) {
             fail(err || new Error('Falha ao iniciar player no Chromecast'));
             return;
           }
           this.app = player;
-
-          player.on('status', (status) => {
-            if (status.playerState === 'IDLE' && status.idleReason === 'ERROR') {
-              this.emitEvent({
-                status: 'error',
-                castType: 'exact',
-                device,
-                playerState: 'ERROR',
-                error: 'A TV não conseguiu reproduzir o fluxo de mídia (verifique firewall/rede na porta local).',
-              });
-              return;
-            }
-            this.emitEvent({
-              status: 'connected',
-              castType: 'exact',
-              device,
-              playerState: status.playerState,
-              state: {
-                ch: syncContext.channelNumber,
-                name: syncContext.channelName,
-                title: syncContext.title || stream.title,
-                currentTime: status.currentTime,
-                idleReason: status.idleReason,
-              },
-            });
-          });
-
-          player.on('close', () => {
-            this.app = null;
-            this.emitEvent({ status: 'idle' });
-          });
+          this.attachExactPlayerListeners(client, player, device);
 
           player.load(media, { autoplay: true, currentTime: startAt }, (loadErr, status) => {
+            if (this.client !== client) return;
             if (loadErr) {
               fail(loadErr);
               return;
@@ -480,9 +555,10 @@ class CastSessionManager {
               device,
               playerState: status?.playerState || 'BUFFERING',
               state: {
-                ch: syncContext.channelNumber,
-                name: syncContext.channelName,
-                title: syncContext.title || stream.title,
+                videoId: meta.videoId,
+                ch: meta.channelNumber,
+                name: meta.channelName,
+                title: meta.title,
                 currentTime: startAt,
               },
             });
@@ -493,10 +569,43 @@ class CastSessionManager {
     });
   }
 
+  applyTv90ChannelSync(app, syncContext) {
+    const modeMap = {
+      PADRAO: 'mode-padrao',
+      AOVIVO: 'mode-aovivo',
+      KIDS: 'mode-kids',
+      MUSICA: 'mode-musica',
+    };
+    const shortcut = syncContext.mode ? modeMap[syncContext.mode] : null;
+    if (shortcut) {
+      setTimeout(() => {
+        try {
+          if (this.app === app) app.sendCmd('shortcut', shortcut);
+        } catch {
+          // ignore
+        }
+      }, 200);
+    }
+
+    if (syncContext.channelNumber) {
+      const digits = String(syncContext.channelNumber).split('');
+      digits.forEach((d, idx) => {
+        setTimeout(() => {
+          try {
+            if (this.app === app) app.sendCmd('digit', d);
+          } catch {
+            // ignore
+          }
+        }, 900 + idx * 180);
+      });
+    }
+  }
+
   connectTv90App(device, syncContext) {
     return new Promise((resolve, reject) => {
       const client = new Client();
       this.client = client;
+      this.tv90Synced = false;
       let settled = false;
       let synced = false;
       let powerSent = false;
@@ -504,47 +613,22 @@ class CastSessionManager {
       const fail = (err) => {
         if (settled) return;
         settled = true;
-        this.disconnect();
+        if (this.client === client) {
+          this.disconnect();
+        }
         this.emitEvent({ status: 'error', error: err.message || String(err) });
         reject(err);
       };
 
       const applySync = (app) => {
-        if (synced) return;
+        if (synced || this.app !== app) return;
         synced = true;
-
-        const modeMap = {
-          PADRAO: 'mode-padrao',
-          AOVIVO: 'mode-aovivo',
-          KIDS: 'mode-kids',
-          MUSICA: 'mode-musica',
-        };
-        const shortcut = syncContext.mode ? modeMap[syncContext.mode] : null;
-        if (shortcut) {
-          setTimeout(() => {
-            try {
-              app.sendCmd('shortcut', shortcut);
-            } catch {
-              // ignore
-            }
-          }, 200);
-        }
-
-        if (syncContext.channelNumber) {
-          const digits = String(syncContext.channelNumber).split('');
-          digits.forEach((d, idx) => {
-            setTimeout(() => {
-              try {
-                app.sendCmd('digit', d);
-              } catch {
-                // ignore
-              }
-            }, 900 + idx * 180);
-          });
-        }
+        this.tv90Synced = true;
+        this.applyTv90ChannelSync(app, syncContext);
       };
 
       client.on('error', (err) => {
+        if (this.client !== client) return;
         this.emitEvent({ status: 'error', error: err.message || String(err) });
         if (!settled) fail(err);
       });
@@ -552,7 +636,9 @@ class CastSessionManager {
       this.emitEvent({ status: 'connecting', castType: 'tv90_app', device });
 
       client.connect({ host: device.host, port: device.port || 8009 }, () => {
+        if (this.client !== client) return;
         client.launch(Tv90CastApp, (err, app) => {
+          if (this.client !== client) return;
           if (err || !app) {
             fail(err || new Error('Falha ao iniciar receptor TV 90 no Chromecast'));
             return;
@@ -560,6 +646,7 @@ class CastSessionManager {
           this.app = app;
 
           app.on('tv90Message', (msg) => {
+            if (this.client !== client || this.app !== app) return;
             if (!msg || !msg.state) return;
             this.emitEvent({ status: 'connected', castType: 'tv90_app', device, state: msg.state });
 
@@ -567,7 +654,7 @@ class CastSessionManager {
               powerSent = true;
               setTimeout(() => {
                 try {
-                  app.sendCmd('power');
+                  if (this.app === app) app.sendCmd('power');
                 } catch {
                   // ignore
                 }
@@ -581,7 +668,9 @@ class CastSessionManager {
           });
 
           app.on('close', () => {
+            if (this.client !== client || this.app !== app) return;
             this.app = null;
+            this.tv90Synced = false;
             this.emitEvent({ status: 'idle' });
           });
 
@@ -638,27 +727,36 @@ class CastSessionManager {
     return { ok: true };
   }
 
-  disconnect() {
+  disconnect(silent = false) {
+    const oldClient = this.client;
+    const oldApp = this.app;
     this.activeStreams.clear();
-    if (this.client && this.app) {
-      try {
-        this.client.stop(this.app, () => {});
-      } catch {
-        // ignore
-      }
-    }
-    if (this.client) {
-      try {
-        this.client.close();
-      } catch {
-        // ignore
-      }
-    }
     this.app = null;
     this.client = null;
     this.device = null;
     this.castType = null;
-    this.emitEvent({ status: 'idle' });
+    this.currentMeta = null;
+    this.currentToken = '';
+    this.finishedToken = '';
+    this.tv90Synced = false;
+
+    if (oldClient && oldApp) {
+      try {
+        oldClient.stop(oldApp, () => {});
+      } catch {
+        // ignore
+      }
+    }
+    if (oldClient) {
+      try {
+        oldClient.close();
+      } catch {
+        // ignore
+      }
+    }
+    if (!silent) {
+      this.emitEvent({ status: 'idle' });
+    }
   }
 
   shutdown() {

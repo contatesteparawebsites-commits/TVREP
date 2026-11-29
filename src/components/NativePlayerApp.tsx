@@ -24,7 +24,7 @@ import {
   pickNextVideo,
   pickPoolVideo,
 } from '../core/scheduleEngine';
-import type { RemoteCommand, Tv90Catalog, TvMode } from '../core/types';
+import type { CastDeviceInfo, CastEventPayload, RemoteCommand, Tv90Catalog, TvMode } from '../core/types';
 import { CastModal } from './CastModal';
 import { ContextMenu, type ContextMenuItem } from './ContextMenu';
 import { CreditsModal } from './CreditsModal';
@@ -62,11 +62,21 @@ export function NativePlayerApp({ onOpenExternal }: NativePlayerAppProps) {
 
   const [ponteSession, setPonteSession] = useState<PonteSessionInfo | null>(null);
   const [remoteClients, setRemoteClients] = useState(0);
+  const [activeCast, setActiveCast] = useState<{
+    device: CastDeviceInfo;
+    castType: 'exact' | 'tv90_app';
+    status: CastEventPayload['status'];
+    playerState?: string;
+  } | null>(null);
 
   const seenByChannelRef = useRef<Map<number, string[]>>(new Map());
   const poolRecentRef = useRef<string[]>([]);
   const brokenRef = useRef<Set<string>>(new Set());
   const currentTimeRef = useRef<number>(0);
+  const lastCastSyncKeyRef = useRef<string>('');
+  const lastFinishedCastKeyRef = useRef<string>('');
+  const activeCastRef = useRef<typeof activeCast>(null);
+  activeCastRef.current = activeCast;
   const osdTimerRef = useRef<number | null>(null);
   const digitTimerRef = useRef<number | null>(null);
   const bridgeRef = useRef<Tv90RemoteBridge | null>(null);
@@ -354,6 +364,73 @@ export function NativePlayerApp({ onOpenExternal }: NativePlayerAppProps) {
 
   useEffect(() => () => bridgeRef.current?.stop(), []);
 
+  useEffect(() => {
+    const desktop = window.tv90Desktop;
+    if (!desktop?.isElectron) return;
+    return desktop.onCastEvent((ev) => {
+      if (ev.status === 'idle') {
+        setActiveCast(null);
+        lastCastSyncKeyRef.current = '';
+        return;
+      }
+      if (ev.device && (ev.status === 'connected' || ev.status === 'connecting')) {
+        setActiveCast({
+          device: ev.device,
+          castType: ev.castType ?? 'exact',
+          status: ev.status,
+          playerState: ev.playerState,
+        });
+      }
+      if (
+        ev.status === 'connected' &&
+        ev.castType === 'exact' &&
+        ev.state?.idleReason === 'FINISHED' &&
+        catalog
+      ) {
+        const endedVid = String(ev.state.videoId || videoId || '');
+        const finishKey = `${endedVid}:${channelIdx}:${mode}`;
+        if (endedVid && lastFinishedCastKeyRef.current !== finishKey) {
+          lastFinishedCastKeyRef.current = finishKey;
+          playFromChannel(catalog, channelIdx, mode, endedVid);
+        }
+      }
+    });
+  }, [catalog, channelIdx, mode, videoId, playFromChannel]);
+
+  useEffect(() => {
+    const desktop = window.tv90Desktop;
+    const cast = activeCastRef.current;
+    if (!desktop?.isElectron || !cast || cast.status !== 'connected' || !catalog) return;
+
+    const currentCh = catalog.channels[channelIdx];
+    const syncKey =
+      cast.castType === 'exact'
+        ? `${videoId ?? ''}:${currentCh?.number ?? ''}:${mode}`
+        : `app:${currentCh?.number ?? ''}:${mode}`;
+
+    if (!syncKey || lastCastSyncKeyRef.current === syncKey) return;
+    if (cast.castType === 'exact' && !videoId) return;
+
+    const timer = window.setTimeout(() => {
+      const latestCast = activeCastRef.current;
+      if (!latestCast || latestCast.status !== 'connected') return;
+      lastCastSyncKeyRef.current = syncKey;
+      desktop
+        .castConnect(latestCast.device, {
+          castType: latestCast.castType,
+          videoId: videoId || undefined,
+          title: videoTitle && videoTitle !== 'Sintonizando...' ? videoTitle : undefined,
+          currentTime: currentTimeRef.current,
+          channelNumber: currentCh?.number,
+          channelName: currentCh?.name,
+          mode,
+        })
+        .catch(() => {});
+    }, 450);
+
+    return () => window.clearTimeout(timer);
+  }, [videoId, videoTitle, channelIdx, mode, catalog, activeCast?.status]);
+
   const currentChannel = catalog?.channels[channelIdx];
   const knownRatio = videoId ? catalog?.aspectRatios.get(videoId) : undefined;
 
@@ -453,7 +530,12 @@ export function NativePlayerApp({ onOpenExternal }: NativePlayerAppProps) {
           aspectMode={aspectMode}
           knownRatio={knownRatio}
           powered={powered}
-          onVideoEnded={() => catalog && playFromChannel(catalog, channelIdx, mode, videoId ?? undefined)}
+          onVideoEnded={() => {
+            if (activeCastRef.current?.status === 'connected' && activeCastRef.current.castType === 'exact') {
+              return;
+            }
+            if (catalog) playFromChannel(catalog, channelIdx, mode, videoId ?? undefined);
+          }}
           onVideoError={() => {
             if (videoId && catalog) {
               brokenRef.current.add(videoId);
@@ -600,11 +682,11 @@ export function NativePlayerApp({ onOpenExternal }: NativePlayerAppProps) {
           </button>
           <button
             type="button"
-            className="dock-btn"
+            className={`dock-btn ${activeCast ? 'active-green' : ''}`}
             onClick={() => setCastOpen(true)}
             title="Transmitir para a TV (Chromecast / Smart TV)"
           >
-            <Cast size={15} /> Transmitir
+            <Cast size={15} /> {activeCast ? `TV: ${activeCast.device.name}` : 'Transmitir'}
           </button>
           <button type="button" className="dock-btn" onClick={() => showOsd(5000)} title="Info OSD">
             <Info size={15} />
@@ -642,7 +724,13 @@ export function NativePlayerApp({ onOpenExternal }: NativePlayerAppProps) {
         currentChannelNumber={currentChannel?.number}
         currentChannelName={currentChannel?.name}
         currentMode={mode}
-        onCastStarted={() => setMuted(true)}
+        onCastStarted={({ device, castType }) => {
+          const chNum = currentChannel?.number ?? '';
+          lastCastSyncKeyRef.current =
+            castType === 'exact' ? `${videoId ?? ''}:${chNum}:${mode}` : `app:${chNum}:${mode}`;
+          setActiveCast({ device, castType, status: 'connected' });
+          setMuted(true);
+        }}
         onClose={() => setCastOpen(false)}
         onOpenExternal={onOpenExternal}
       />

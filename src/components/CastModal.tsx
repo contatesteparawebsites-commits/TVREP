@@ -23,7 +23,7 @@ interface CastModalProps {
   currentChannelNumber?: number;
   currentChannelName?: string;
   currentMode?: TvMode;
-  onCastStarted?: () => void;
+  onCastStarted?: (info: { device: CastDeviceInfo; castType: 'exact' | 'tv90_app' }) => void;
   onClose: () => void;
   onOpenExternal: (url: string) => void;
 }
@@ -105,7 +105,7 @@ export function CastModal({
         channelName: currentChannelName,
         mode: currentMode,
       });
-      onCastStarted?.();
+      onCastStarted?.({ device: dev, castType: effectiveType });
     } catch (err) {
       setCastError(err instanceof Error ? err.message : 'Não foi possível conectar ao Chromecast.');
     }

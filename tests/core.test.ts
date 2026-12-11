@@ -13,6 +13,7 @@ import {
   pickNextVideo,
   pickPoolVideo,
 } from '../src/core/scheduleEngine';
+import { resolveBroadcast } from '../src/core/broadcastSchedule';
 
 const SAMPLE_SCRIPT = `
 window.TV90_LISTA={"v":1795815787,"canais":{"CULTURA":[["IW0ka6e66UU","TODOS",["MANHA","TARDE"],1],["sUUZ_1xw3TM","SEMANA",["NOITE"],0],["removed1234","TODOS",["MANHA"],1]],"MTV":[["nWK0kqjPSVI","TODOS",["MANHA","TARDE","NOITE"],0,1]]}};
@@ -89,5 +90,28 @@ describe('scheduleEngine', () => {
     expect(cleanSongTitle('Legião Urbana - Tempo Perdido (Official Music Video) [HD]')).toBe(
       'Legião Urbana - Tempo Perdido',
     );
+  });
+
+  it('resolve uma programação contínua e estável por horário real', () => {
+    const now = new Date(2026, 11, 11, 12, 30, 0);
+    const first = resolveBroadcast(cultura, 'PADRAO', {}, now);
+    const reopened = resolveBroadcast(cultura, 'PADRAO', {}, new Date(now));
+    expect(first).not.toBeNull();
+    expect(reopened?.video.id).toBe(first?.video.id);
+    expect(reopened?.offsetSeconds).toBe(first?.offsetSeconds);
+
+    const sameProgramLater = resolveBroadcast(cultura, 'PADRAO', {}, new Date(now.getTime() + 10_000));
+    if (sameProgramLater?.video.id === first?.video.id) {
+      expect(sameProgramLater?.offsetSeconds).toBe((first?.offsetSeconds ?? 0) + 10);
+    }
+  });
+
+  it('avança para o próximo programa no limite do intervalo', () => {
+    const now = new Date(2026, 11, 11, 12, 30, 0);
+    const current = resolveBroadcast(cultura, 'PADRAO', {}, now)!;
+    const next = resolveBroadcast(cultura, 'PADRAO', {}, new Date(current.endsAt + 1000));
+    expect(next).not.toBeNull();
+    expect(next?.video.id).not.toBe(current.video.id);
+    expect(next?.offsetSeconds).toBe(1);
   });
 });

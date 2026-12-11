@@ -17,6 +17,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { fetchCatalog, fetchYoutubeOEmbed } from '../core/apiClient';
+import { formatClock, formatRemaining, resolveBroadcast } from '../core/broadcastSchedule';
 import { Tv90RemoteBridge, type PonteSessionInfo } from '../core/remoteBridge';
 import {
   cleanSongTitle,
@@ -35,22 +36,55 @@ interface NativePlayerAppProps {
   onOpenExternal: (url: string) => void;
 }
 
+const LINEAR_MODES = new Set<TvMode>(['PADRAO', 'AOVIVO']);
+
+function readSavedMode(): TvMode {
+  try {
+    const saved = window.localStorage.getItem('tv90.mode');
+    if (saved === 'PADRAO' || saved === 'AOVIVO' || saved === 'KIDS' || saved === 'MUSICA') return saved;
+  } catch { /* storage can be disabled */ }
+  return 'PADRAO';
+}
+
+function readSavedChannelNumber(): number {
+  try {
+    const value = Number(window.localStorage.getItem('tv90.channel'));
+    if (Number.isFinite(value) && value > 0) return value;
+  } catch { /* storage can be disabled */ }
+  return 2;
+}
+
+function readSavedNumber(key: string, fallback: number): number {
+  try {
+    const value = Number(window.localStorage.getItem(key));
+    return Number.isFinite(value) ? value : fallback;
+  } catch { return fallback; }
+}
+
+function readSavedBoolean(key: string, fallback: boolean): boolean {
+  try {
+    const value = window.localStorage.getItem(key);
+    return value === null ? fallback : value === 'true';
+  } catch { return fallback; }
+}
+
 export function NativePlayerApp({ onOpenExternal }: NativePlayerAppProps) {
   const [catalog, setCatalog] = useState<Tv90Catalog | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
-  const [powered, setPowered] = useState(true);
-  const [mode, setMode] = useState<TvMode>('PADRAO');
+  const [powered, setPowered] = useState(() => readSavedBoolean('tv90.powered', true));
+  const [mode, setMode] = useState<TvMode>(readSavedMode);
   const [channelIdx, setChannelIdx] = useState(0);
+  const [wallClock, setWallClock] = useState(() => new Date());
   const [videoId, setVideoId] = useState<string | null>(null);
   const [startSec, setStartSec] = useState(0);
   const [videoTitle, setVideoTitle] = useState('');
 
-  const [volume, setVolume] = useState(80);
-  const [muted, setMuted] = useState(false);
-  const [crtEnabled, setCrtEnabled] = useState(true);
-  const [captionsEnabled, setCaptionsEnabled] = useState(false);
+  const [volume, setVolume] = useState(() => Math.max(0, Math.min(100, readSavedNumber('tv90.volume', 80))));
+  const [muted, setMuted] = useState(() => readSavedBoolean('tv90.muted', false));
+  const [crtEnabled, setCrtEnabled] = useState(() => readSavedBoolean('tv90.crt', true));
+  const [captionsEnabled, setCaptionsEnabled] = useState(() => readSavedBoolean('tv90.captions', false));
   const [aspectMode, setAspectMode] = useState<AspectMode>('orig');
 
   const [guideOpen, setGuideOpen] = useState(false);
@@ -89,6 +123,31 @@ export function NativePlayerApp({ onOpenExternal }: NativePlayerAppProps) {
 
   const playFromChannel = useCallback(
     (cat: Tv90Catalog, targetIdx: number, targetMode: TvMode, excludeId?: string) => {
+      if (LINEAR_MODES.has(targetMode)) {
+        const ch = cat.channels[targetIdx];
+        if (!ch) return;
+        const now = Date.now();
+        const currentSlot = resolveBroadcast(ch, targetMode, cat.shortDurations, new Date(now));
+        const scheduleTime = excludeId && currentSlot
+          ? new Date(Math.max(now, currentSlot.endsAt + 1000))
+          : new Date(now);
+        const slot = resolveBroadcast(ch, targetMode, cat.shortDurations, scheduleTime);
+        setChannelIdx(targetIdx);
+        if (!slot) {
+          setVideoId(null);
+          setVideoTitle('');
+          showOsd();
+          return;
+        }
+        const seen = seenByChannelRef.current.get(ch.number) ?? [];
+        seenByChannelRef.current.set(ch.number, [...seen.slice(-299), slot.video.id]);
+        setVideoId(slot.video.id);
+        currentTimeRef.current = slot.offsetSeconds;
+        setStartSec(slot.offsetSeconds);
+        showOsd();
+        return;
+      }
+
       if (targetMode === 'KIDS' || targetMode === 'MUSICA') {
         const picked = pickPoolVideo(
           cat.channels,
@@ -142,7 +201,10 @@ export function NativePlayerApp({ onOpenExternal }: NativePlayerAppProps) {
       .then((cat) => {
         if (!active) return;
         setCatalog(cat);
-        playFromChannel(cat, 0, 'PADRAO');
+        const savedNumber = readSavedChannelNumber();
+        const savedIndex = Math.max(0, cat.channels.findIndex((ch) => ch.number === savedNumber && !ch.hidden));
+        setChannelIdx(savedIndex);
+        playFromChannel(cat, savedIndex, readSavedMode());
       })
       .catch((err) => {
         if (!active) return;
@@ -155,6 +217,40 @@ export function NativePlayerApp({ onOpenExternal }: NativePlayerAppProps) {
       active = false;
     };
   }, [playFromChannel]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setWallClock(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('tv90.mode', mode);
+      window.localStorage.setItem('tv90.powered', String(powered));
+      const current = catalog?.channels[channelIdx];
+      if (current && !current.hidden) window.localStorage.setItem('tv90.channel', String(current.number));
+      window.localStorage.setItem('tv90.volume', String(volume));
+      window.localStorage.setItem('tv90.muted', String(muted));
+      window.localStorage.setItem('tv90.crt', String(crtEnabled));
+      window.localStorage.setItem('tv90.captions', String(captionsEnabled));
+    } catch { /* storage can be disabled */ }
+  }, [catalog, channelIdx, mode, powered, volume, muted, crtEnabled, captionsEnabled]);
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible' || !catalog || !LINEAR_MODES.has(mode)) return;
+      setWallClock(new Date());
+      // Browsers may suspend a background tab. Re-tune from wall-clock time on return,
+      // rather than resuming the stale position it had before the tab was hidden.
+      playFromChannel(catalog, channelIdx, mode);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }, [catalog, channelIdx, mode, playFromChannel]);
 
   useEffect(() => {
     if (!videoId) {
@@ -433,6 +529,12 @@ export function NativePlayerApp({ onOpenExternal }: NativePlayerAppProps) {
 
   const currentChannel = catalog?.channels[channelIdx];
   const knownRatio = videoId ? catalog?.aspectRatios.get(videoId) : undefined;
+  const broadcastSlot = currentChannel && catalog && LINEAR_MODES.has(mode)
+    ? resolveBroadcast(currentChannel, mode, catalog.shortDurations, wallClock)
+    : null;
+  const broadcastProgress = broadcastSlot
+    ? Math.max(0, Math.min(100, ((broadcastSlot.durationSeconds - Math.max(0, (broadcastSlot.endsAt - wallClock.getTime()) / 1000)) / broadcastSlot.durationSeconds) * 100))
+    : 0;
 
   const contextItems: ContextMenuItem[] = [
     {
@@ -594,6 +696,29 @@ export function NativePlayerApp({ onOpenExternal }: NativePlayerAppProps) {
           onClose={() => setGuideOpen(false)}
         />
       </div>
+
+      {LINEAR_MODES.has(mode) && (
+        <section className="broadcast-strip" aria-label="Informações da transmissão">
+          <div className="broadcast-now">
+            <span className="live-pulse" />
+            <div>
+              <strong>NO AR</strong>
+              <small>SINAL CONTÍNUO · SINCRONIZADO PELO RELÓGIO</small>
+            </div>
+          </div>
+          <div className="broadcast-program">
+            <span className="broadcast-channel">{String(currentChannel?.number ?? '').padStart(2, '0')} · {currentChannel?.name}</span>
+            <strong title={videoTitle}>{videoTitle && videoTitle !== 'Sintonizando...' ? videoTitle : 'Programação em andamento'}</strong>
+          </div>
+          {broadcastSlot && (
+            <div className="broadcast-timing">
+              <div className="broadcast-clock"><span>{formatClock(broadcastSlot.startedAt)}</span><span>{formatClock(broadcastSlot.endsAt)}</span></div>
+              <div className="broadcast-progress"><span style={{ width: `${broadcastProgress}%` }} /></div>
+              <small>PRÓXIMO EM {formatRemaining((broadcastSlot.endsAt - wallClock.getTime()) / 1000)}</small>
+            </div>
+          )}
+        </section>
+      )}
 
       <footer className="control-dock">
         <div className="dock-group">

@@ -13,6 +13,7 @@ export function currentDayCode(date = new Date()): DayCode {
 
 export function currentPeriodCode(date = new Date()): PeriodCode {
   const hour = date.getHours();
+  if (hour >= 0 && hour < 5) return 'MADRUGADA';
   if (hour >= 5 && hour < 12) return 'MANHA';
   if (hour >= 12 && hour < 18) return 'TARDE';
   return 'NOITE';

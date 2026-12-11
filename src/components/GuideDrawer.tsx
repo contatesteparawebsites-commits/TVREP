@@ -14,7 +14,7 @@ interface GuideDrawerProps {
 }
 
 const MODE_LABELS: Array<{ id: TvMode; label: string; desc: string; icon: typeof Tv }> = [
-  { id: 'PADRAO', label: 'Clássico', desc: 'Sorteio livre nos 7 canais', icon: Tv },
+  { id: 'PADRAO', label: 'Clássico', desc: 'Programação contínua dos canais', icon: Tv },
   { id: 'AOVIVO', label: 'Ao Vivo', desc: 'Grade por dia e horário real', icon: Radio },
   { id: 'KIDS', label: 'Kids', desc: 'Desenhos e infantis', icon: Baby },
   { id: 'MUSICA', label: 'Música', desc: 'Clipes anos 70, 80 e 90', icon: Music },
